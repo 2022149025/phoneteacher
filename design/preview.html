@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>디자인 미리보기 — 학생 이것 좀 도와줘봐</title>
+<style>
+  /* 디자인 토큰: docs/design-policy.md 10장과 같은 값. 1dp = 1px, 1sp = 1px 로 그림 */
+  :root {
+    --paper: #FFFFFF;
+    --ink: #111111;
+    --action: #0047AB;
+    --stop: #A00000;
+    --line: #6B6B6B;
+
+    --t-title: 34px; --t-guide: 28px; --t-body: 24px; --t-button: 28px; --t-help: 44px; --t-min: 22px;
+    --touch-min: 64px; --btn-h: 80px; --help-h: 220px;
+    --pad-h: 24px; --pad-v: 32px; --gap: 24px; --btn-gap: 16px;
+    --border: 3px; --r-btn: 16px; --r-help: 24px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    background: var(--paper); color: var(--ink);
+    padding: 40px 32px 80px;
+  }
+  header { max-width: 1200px; margin: 0 auto 40px; }
+  header h1 { font-size: 32px; font-weight: 700; margin-bottom: 8px; }
+  header p { font-size: 18px; line-height: 1.6; }
+
+  .palette { display: flex; gap: 16px; margin-top: 24px; flex-wrap: wrap; }
+  .swatch { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+  .chip { width: 40px; height: 40px; border: 2px solid var(--ink); }
+
+  .grid { max-width: 1200px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 40px; }
+  figure { width: 360px; }
+  figcaption { font-size: 18px; font-weight: 700; margin-bottom: 12px; }
+  figcaption span { display: block; font-size: 15px; font-weight: 500; margin-top: 4px; }
+
+  /* 휴대폰 틀 (안내용, 실제 디자인 아님) */
+  .phone {
+    width: 360px; height: 740px; border: 2px solid var(--ink); border-radius: 28px;
+    overflow: hidden; position: relative; background: var(--paper);
+    display: flex; flex-direction: column;
+  }
+  .screen { flex: 1; display: flex; flex-direction: column; padding: var(--pad-v) var(--pad-h); gap: var(--gap); }
+
+  /* 글자 */
+  .title  { font-size: var(--t-title); font-weight: 700; line-height: 1.3; }
+  .guide  { font-size: var(--t-guide); font-weight: 500; line-height: 1.5; }
+  .body   { font-size: var(--t-body);  font-weight: 500; line-height: 1.5; }
+  .small  { font-size: var(--t-min);   font-weight: 500; line-height: 1.5; }
+
+  /* 단추 */
+  .actions { margin-top: auto; display: flex; flex-direction: column; gap: var(--btn-gap); }
+  .btn {
+    height: var(--btn-h); width: 100%; border-radius: var(--r-btn);
+    font-family: inherit; font-size: var(--t-button); font-weight: 700; line-height: 1.2;
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    border: var(--border) solid transparent; cursor: pointer;
+  }
+  .btn:active { background: var(--ink) !important; color: var(--paper) !important; }
+  .btn-primary   { background: var(--action); color: var(--paper); }
+  .btn-secondary { background: var(--paper); color: var(--ink); border-color: var(--ink); }
+  .btn-stop      { background: var(--stop); color: var(--paper); }
+  .btn-help {
+    height: var(--help-h); border-radius: var(--r-help);
+    font-size: var(--t-help); flex-direction: column; gap: 16px;
+  }
+
+  /* 상태 띠 */
+  .sharing-bar {
+    background: var(--action); color: var(--paper);
+    font-size: var(--t-min); font-weight: 700; text-align: center; padding: 10px 0;
+  }
+
+  /* 듣는 중 */
+  .mic-ring {
+    width: 200px; height: 200px; border-radius: 50%; background: var(--action);
+    margin: 24px auto 0; display: flex; align-items: center; justify-content: center;
+    animation: breathe 1.6s ease-in-out infinite;
+  }
+  @keyframes breathe { 50% { transform: scale(1.06); } }
+
+  /* 생각 중 점 */
+  .dots { display: flex; gap: 20px; justify-content: center; margin: 40px 0; }
+  .dots i { width: 28px; height: 28px; border-radius: 50%; background: var(--ink); opacity: 0; animation: dot 1.5s infinite; }
+  .dots i:nth-child(2) { animation-delay: .5s; } .dots i:nth-child(3) { animation-delay: 1s; }
+  @keyframes dot { 0%, 100% { opacity: 0; } 30%, 70% { opacity: 1; } }
+
+  /* 오버레이 예시: 다른 앱(일반 채팅 화면) 흉내 — 회색 선 그림으로만 */
+  .other-app { flex: 1; position: relative; background: var(--paper); }
+  .other-app .bar { height: 56px; border-bottom: 2px solid var(--line); display: flex; align-items: center; padding: 0 16px; font-size: 18px; }
+  .bubble { position: absolute; border: 2px solid var(--line); border-radius: 14px; font-size: 16px; padding: 10px 14px; }
+  .photo  { position: absolute; left: 20px; top: 300px; width: 150px; height: 150px; border: 2px solid var(--line); border-radius: 12px;
+            display: flex; align-items: center; justify-content: center; font-size: 16px; }
+  .guide-ring {
+    position: absolute; left: 4px; top: 284px; width: 182px; height: 182px; border-radius: 50%;
+    border: 8px solid var(--action);
+    box-shadow: 0 0 0 4px var(--paper), inset 0 0 0 4px var(--paper); /* 흰 두 겹 테두리(장식 그림자 아님) */
+    animation: pulse 1s ease-in-out infinite alternate;
+  }
+  @keyframes pulse { to { transform: scale(1.1); } }
+  .guide-arrow { position: absolute; left: 196px; top: 250px; }
+  .guide-banner {
+    position: absolute; left: 12px; right: 12px; bottom: 96px;
+    background: var(--paper); border: var(--border) solid var(--ink); border-radius: 12px;
+    padding: 16px 18px; font-size: var(--t-guide); font-weight: 500; line-height: 1.4;
+  }
+  .stop-mini {
+    position: absolute; right: 12px; bottom: 16px; width: 112px; height: var(--touch-min);
+    background: var(--stop); color: var(--paper); border-radius: var(--r-btn);
+    font-size: var(--t-min); font-weight: 700; display: flex; align-items: center; justify-content: center;
+  }
+
+  /* 멈춤 화면 */
+  .phone.danger { background: var(--stop); color: var(--paper); }
+  .phone.danger .btn-secondary { border-color: var(--paper); }
+
+  .check { width: 140px; height: 140px; margin: 24px auto 0; }
+
+  /* 빠른 설정 판 (휴대폰이 그리는 부분 — 선 그림으로만 흉내) */
+  .qs { padding: 20px 16px; border-bottom: 2px solid var(--line); }
+  .qs-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tile { height: 84px; border: 2px solid var(--line); border-radius: 18px; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; gap: 4px; font-size: 13px; color: var(--line); }
+  .tile.ours { grid-column: span 2; flex-direction: row; gap: 10px; text-align: left; border: 3px solid var(--ink); color: var(--ink); font-weight: 700; font-size: 15px; }
+  .tile.ours small { display: block; font-size: 12px; font-weight: 500; }
+  .qs-note { font-size: 15px; line-height: 1.5; margin-top: 16px; }
+
+  /* 아래 절반 듣는 판 */
+  .half-sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 50%;
+    background: var(--paper); border-top: var(--border) solid var(--ink);
+    padding: 20px var(--pad-h); display: flex; flex-direction: column; gap: 14px;
+  }
+  .half-sheet .row { display: flex; align-items: center; gap: 18px; }
+  .mic-sm { width: 88px; height: 88px; border-radius: 50%; background: var(--action); flex: none;
+            display: flex; align-items: center; justify-content: center; animation: breathe 1.6s ease-in-out infinite; }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>디자인 미리보기</h1>
+  <p>정책 문서: docs/design-policy.md · 아래 화면은 실제 크기(1dp = 1px)로 그렸습니다. 단추를 누르면 검정으로 바뀌는 반응도 확인할 수 있습니다.</p>
+  <div class="palette">
+    <div class="swatch"><div class="chip" style="background:#FFFFFF"></div>흰색 #FFFFFF 바탕</div>
+    <div class="swatch"><div class="chip" style="background:#111111"></div>검정 #111111 글자</div>
+    <div class="swatch"><div class="chip" style="background:#0047AB"></div>파랑 #0047AB 누르는 곳</div>
+    <div class="swatch"><div class="chip" style="background:#A00000"></div>빨강 #A00000 멈춤</div>
+    <div class="swatch"><div class="chip" style="background:#6B6B6B"></div>회색 #6B6B6B 선 전용</div>
+  </div>
+</header>
+
+<main class="grid">
+
+  <!-- 1. 홈 -->
+  <figure>
+    <figcaption>1. 처음 화면<span>단추 하나. 누르면 바로 듣기 시작</span></figcaption>
+    <div class="phone">
+      <div class="screen">
+        <p class="title">막히셨어요?</p>
+        <p class="body">아래 파란 단추를 누르고<br>말로 물어보세요.</p>
+        <div class="actions">
+          <button class="btn btn-primary btn-help">
+            <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>
+            도와줘
+          </button>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 2. 듣는 중 -->
+  <figure>
+    <figcaption>2. 듣는 중<span>소리 크기에 따라 원이 커졌다 작아짐</span></figcaption>
+    <div class="phone">
+      <div class="sharing-bar">화면을 같이 보는 중</div>
+      <div class="screen">
+        <p class="title">말씀하세요.<br>듣고 있어요</p>
+        <div class="mic-ring">
+          <svg width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </div>
+        <div class="actions">
+          <button class="btn btn-stop">그만할래요</button>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 3. 생각 중 -->
+  <figure>
+    <figcaption>3. 생각 중<span>도는 표시 대신 글자 + 점 3개</span></figcaption>
+    <div class="phone">
+      <div class="sharing-bar">화면을 같이 보는 중</div>
+      <div class="screen">
+        <p class="title">화면을 보고<br>있어요</p>
+        <p class="body">"손주가 보낸 사진<br>저장하고 싶어"</p>
+        <div class="dots"><i></i><i></i><i></i></div>
+        <div class="actions">
+          <button class="btn btn-stop">그만할래요</button>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 4. 화면 위 안내 -->
+  <figure>
+    <figcaption>4. 화면 위 안내 (다른 앱 위)<span>파랑 동그라미 + 흰 테두리, 화면을 어둡게 덮지 않음</span></figcaption>
+    <div class="phone">
+      <div class="sharing-bar">화면을 같이 보는 중</div>
+      <div class="other-app">
+        <div class="bar">← 손주</div>
+        <div class="bubble" style="left:20px;top:80px">할머니 잘 지내세요?</div>
+        <div class="bubble" style="right:20px;top:150px">그래 우리 강아지</div>
+        <div class="bubble" style="left:20px;top:230px">사진 보내드려요</div>
+        <div class="photo">사진</div>
+        <div class="guide-ring"></div>
+        <svg class="guide-arrow" width="120" height="90" viewBox="0 0 120 90" aria-hidden="true">
+          <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+            <path d="M110 10 L20 75 M20 75 L28 45 M20 75 L50 72" stroke="#FFFFFF" stroke-width="20"/>
+            <path d="M110 10 L20 75 M20 75 L28 45 M20 75 L50 72" stroke="#0047AB" stroke-width="12"/>
+          </g>
+        </svg>
+        <div class="guide-banner">사진을 한 번<br>눌러 보세요.</div>
+        <div class="stop-mini">그만</div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 5. 멈춤 -->
+  <figure>
+    <figcaption>5. 위험 단계 멈춤<span>송금·결제·비밀번호에서는 안내하지 않음</span></figcaption>
+    <div class="phone danger">
+      <div class="screen">
+        <svg width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/></svg>
+        <p class="title">여기서<br>멈추세요</p>
+        <p class="guide">이 단계는 가족이나<br>은행에 확인하세요.</p>
+        <div class="actions">
+          <button class="btn btn-secondary">알겠어요</button>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 6. 다 됐음 -->
+  <figure>
+    <figcaption>6. 다 됐음<span>칭찬 한마디 + ✓ 모양</span></figcaption>
+    <div class="phone">
+      <div class="screen">
+        <svg class="check" viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg>
+        <p class="title">다 됐어요.<br>잘하셨어요</p>
+        <p class="body">사진첩에 잘<br>저장됐어요.</p>
+        <div class="actions">
+          <button class="btn btn-primary">또 물어볼래요</button>
+          <button class="btn btn-secondary">끝내기</button>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 7. 동의 -->
+  <figure>
+    <figcaption>7. 처음 설치 — 허락 받기<span>권한 하나에 한 화면, 음성으로도 읽어 줌</span></figcaption>
+    <div class="phone">
+      <div class="screen">
+        <p class="small">3개 중 1번째</p>
+        <p class="title">화면을 같이<br>봐도 될까요?</p>
+        <p class="body">어디를 누를지 알려 드리려면 지금 보시는 화면을 봐야 해요.</p>
+        <p class="body">언제든 끌 수 있어요.</p>
+        <div class="actions">
+          <button class="btn btn-primary">허락할게요</button>
+          <button class="btn btn-secondary">나중에 할게요</button>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 8. 연결 끊김 -->
+  <figure>
+    <figcaption>8. 연결 끊김<span>저절로 다시 연결, 음성으로도 알림</span></figcaption>
+    <div class="phone">
+      <div class="screen">
+        <p class="title">다시 연결하고<br>있어요</p>
+        <p class="body">신호가 약해요.<br>잠시만 기다려 주세요.</p>
+        <div class="dots"><i></i><i></i><i></i></div>
+        <div class="actions">
+          <button class="btn btn-stop">그만할래요</button>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 9. 상단 빠른 설정 -->
+  <figure>
+    <figcaption>9. 상단을 내리면 — '도와줘' 칸<span>첫 줄 맨 앞. 판의 색·크기는 휴대폰이 정함</span></figcaption>
+    <div class="phone" style="position:relative">
+      <div class="qs">
+        <div class="qs-row">
+          <div class="tile ours">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>
+            <span>도와줘<small>눌러서 물어보기</small></span>
+          </div>
+          <div class="tile">와이파이</div>
+          <div class="tile">소리</div>
+        </div>
+        <p class="qs-note">↑ 휴대폰이 그리는 판입니다. 회색 칸은 다른 기능 자리 표시.</p>
+      </div>
+      <div class="other-app">
+        <div class="bubble" style="left:20px;top:24px">사진 보내드려요</div>
+        <div class="photo" style="top:80px">사진</div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 10. 칸을 누른 뒤 -->
+  <figure>
+    <figcaption>10. 칸을 누른 뒤 — 아래 절반만<span>위쪽에는 막힌 화면이 그대로 보임</span></figcaption>
+    <div class="phone">
+      <div class="sharing-bar">화면을 같이 보는 중</div>
+      <div class="other-app">
+        <div class="bar">← 손주</div>
+        <div class="bubble" style="left:20px;top:72px">사진 보내드려요</div>
+        <div class="photo" style="top:120px;width:110px;height:110px">사진</div>
+        <div class="half-sheet">
+          <div class="row">
+            <div class="mic-sm">
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </div>
+            <p class="guide">말씀하세요.<br>듣고 있어요</p>
+          </div>
+          <div class="actions">
+            <button class="btn btn-stop">그만</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+</main>
+</body>
+</html>
