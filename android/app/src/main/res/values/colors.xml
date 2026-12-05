@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- docs/design-policy.md 1장. 이 다섯 색 밖의 색을 쓰지 않는다. -->
+    <color name="paper">#FFFFFFFF</color>
+    <color name="ink">#FF111111</color>
+    <color name="action">#FF0047AB</color>
+    <color name="stop">#FFA00000</color>
+    <color name="line">#FF6B6B6B</color>
+</resources>
