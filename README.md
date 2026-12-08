@@ -12,6 +12,7 @@
 | `android/` | 앱 소스 코드. 빌드 방법은 [android/README.md](android/README.md) |
 | `PRD.md`, `docs/design-policy.md` | 기획서, 어르신용 디자인 정책 |
 
+- 소스 코드: https://github.com/2022149025/phoneteacher
 - 배포된 페이지: **https://<사이트 이름>.netlify.app** ← 배포 후 실제 주소로 바꿔 적습니다
 - 방문자 기록 시트: https://docs.google.com/spreadsheets/d/1z4XlRQnFBxTEuPCZQXfVWjWEOpuMP0m8axpTn9IY5ZU/edit?usp=sharing
 
@@ -45,8 +46,8 @@
 빌드가 필요 없는 정적 페이지입니다 (HTML·CSS·JS만 사용, 설치할 패키지 없음).
 
 ```bash
-git clone https://github.com/<계정>/<저장소>.git
-cd <저장소>
+git clone https://github.com/2022149025/phoneteacher.git
+cd phoneteacher
 ```
 
 아래 셋 중 편한 방법 하나로 엽니다.
