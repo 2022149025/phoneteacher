@@ -29,7 +29,7 @@ import kr.dowajwo.app.ui.theme.Tokens
  * - 동그라미·화살표 (화면 전체, 터치 통과)
  * - 안내 글자 띠 (터치 통과)
  * - "그만" 작은 단추 (누를 수 있음)
- * - 아래 절반 판: 듣는 중 / 생각 중 / 다시 연결 중 / 다 됐음 (누를 수 있음)
+ * - 아래쪽 띠: 듣는 중 / 생각 중 / 다시 연결 중 / 다 됐음 (누를 수 있음, 화면을 적게 가리게 한 줄)
  * - 빨강 멈춤 화면 (화면 전체, 누를 수 있음)
  *
  * 메인 스레드에서만 부른다.
@@ -59,9 +59,9 @@ class OverlayController(private val service: AccessibilityService) {
                 removeGuide(); removeDanger(); removeSheet()
                 ensureStatusBand()
             }
-            SessionState.Listening -> showSheet(text = "말씀하세요.\n듣고 있어요", mic = true)
-            SessionState.Thinking -> showSheet(text = "화면을 보고\n있어요", mic = false)
-            SessionState.Reconnecting -> showSheet(text = "다시 연결하고\n있어요", mic = false)
+            SessionState.Listening -> showSheet(text = "말씀하세요", mic = true)
+            SessionState.Thinking -> showSheet(text = "화면을 보고 있어요", mic = false)
+            SessionState.Reconnecting -> showSheet(text = "다시 연결하고 있어요", mic = false)
             is SessionState.Guiding -> {
                 removeSheet(); removeDanger()
                 ensureStatusBand()
@@ -131,6 +131,17 @@ class OverlayController(private val service: AccessibilityService) {
 
     private fun screenHeight(): Int = service.resources.displayMetrics.heightPixels
 
+    /** 화면 아래 휴대폰 내비게이션 바(단추 줄) 높이. 접근성 창은 그 위까지 덮으므로 이만큼 띄운다. */
+    private fun navBarInset(): Int {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return wm.currentWindowMetrics.windowInsets
+                .getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+        }
+        @Suppress("DiscouragedApi", "InternalInsetResource")
+        val id = service.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) service.resources.getDimensionPixelSize(id) else 0
+    }
+
     // ---------------------------------------------------------------- 위쪽 띠
 
     private fun ensureStatusBand() {
@@ -161,7 +172,7 @@ class OverlayController(private val service: AccessibilityService) {
         // 동그라미와 반대쪽에 둔다. 아래쪽이면 '그만' 단추 위로 띄운다.
         val p = params(MATCH, WRAP, if (targetInUpperHalf) Gravity.BOTTOM else Gravity.TOP, touchable = false).apply {
             x = 0
-            y = if (targetInUpperHalf) dp(Tokens.TOUCH_MIN + 32) else dp(56)
+            y = if (targetInUpperHalf) dp(Tokens.TOUCH_MIN + 32) + navBarInset() else dp(56)
         }
         val frame = FrameLayout(service).apply {
             setPadding(dp(12), 0, dp(12), 0)
@@ -174,52 +185,60 @@ class OverlayController(private val service: AccessibilityService) {
         if (stopMini != null) return
         val b = button("그만", Tokens.STOP, Tokens.PAPER) { onStop?.invoke() }
         val p = params(dp(112), dp(Tokens.TOUCH_MIN), Gravity.BOTTOM or Gravity.END, touchable = true).apply {
-            x = dp(12); y = dp(16)
+            x = dp(12); y = dp(16) + navBarInset()
         }
         stopMini = add(b, p)
     }
 
-    // ---------------------------------------------------------------- 아래 절반 판
+    // ---------------------------------------------------------------- 아래쪽 띠
 
+    /**
+     * 듣는 중 / 생각 중 / 다시 연결 중: 아래쪽 한 줄 띠 [마이크] [글자] [그만].
+     * 이 띠도 AI에게 가는 화면에 찍히므로, 막힌 앱 화면을 되도록 적게 가린다.
+     */
     private fun showSheet(text: String, mic: Boolean) {
         removeGuide(); removeDanger(); removeSheet()
         ensureStatusBand()
-        val col = sheetColumn()
-        val row = LinearLayout(service).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        val row = sheetContainer(LinearLayout.HORIZONTAL).apply { gravity = Gravity.CENTER_VERTICAL }
         if (mic) {
             val circle = FrameLayout(service).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Tokens.ACTION) }
                 addView(ImageView(service).apply { setImageResource(R.drawable.ic_mic) },
-                    FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
+                    FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
             }
-            row.addView(circle, LinearLayout.LayoutParams(dp(88), dp(88)).apply { marginEnd = dp(18) })
+            row.addView(circle, LinearLayout.LayoutParams(dp(Tokens.TOUCH_MIN), dp(Tokens.TOUCH_MIN)).apply { marginEnd = dp(12) })
         }
-        row.addView(text(text, Tokens.TEXT_GUIDE, bold = false, color = Tokens.INK))
-        col.addView(row, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        col.addView(button("그만", Tokens.STOP, Tokens.PAPER) { onStop?.invoke() }, buttonLp())
-        sheet = add(col, params(MATCH, screenHeight() / 2, Gravity.BOTTOM, touchable = true))
+        row.addView(text(text, Tokens.TEXT_BODY, bold = true, color = Tokens.INK),
+            LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dp(12) })
+        row.addView(button("그만", Tokens.STOP, Tokens.PAPER) { onStop?.invoke() },
+            LinearLayout.LayoutParams(dp(112), dp(Tokens.TOUCH_MIN)))
+        sheet = add(row, params(MATCH, WRAP, Gravity.BOTTOM, touchable = true))
     }
 
+    /** 다 됐음: 한 줄 문장 + 단추 두 개를 나란히. */
     private fun showDoneSheet(sentence: String) {
         removeGuide(); removeDanger(); removeSheet()
-        val col = sheetColumn()
+        val col = sheetContainer(LinearLayout.VERTICAL)
         val row = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(ImageView(service).apply { setImageResource(R.drawable.ic_check) },
-            LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginEnd = dp(18) })
-        row.addView(text(sentence.ifBlank { "다 됐어요.\n잘하셨어요" }, Tokens.TEXT_GUIDE, bold = true, color = Tokens.INK))
-        col.addView(row, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        col.addView(button("또 물어볼래요", Tokens.ACTION, Tokens.PAPER) { onAgain?.invoke() }, buttonLp())
-        col.addView(button("끝내기", Tokens.PAPER, Tokens.INK, stroke = Tokens.INK) { onStop?.invoke() },
-            buttonLp().apply { topMargin = dp(Tokens.BUTTON_GAP) })
-        sheet = add(col, params(MATCH, screenHeight() / 2, Gravity.BOTTOM, touchable = true))
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
+        row.addView(text(sentence.ifBlank { "다 됐어요. 잘하셨어요" }, Tokens.TEXT_BODY, bold = true, color = Tokens.INK).apply {
+            maxLines = 3
+        })
+        col.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+        val buttons = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(button("또 물어볼래요", Tokens.ACTION, Tokens.PAPER, small = true) { onAgain?.invoke() },
+            LinearLayout.LayoutParams(0, dp(Tokens.TOUCH_MIN), 1f).apply { marginEnd = dp(Tokens.BUTTON_GAP) })
+        buttons.addView(button("끝내기", Tokens.PAPER, Tokens.INK, stroke = Tokens.INK, small = true) { onStop?.invoke() },
+            LinearLayout.LayoutParams(0, dp(Tokens.TOUCH_MIN), 1f))
+        col.addView(buttons, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+        sheet = add(col, params(MATCH, WRAP, Gravity.BOTTOM, touchable = true))
     }
 
-    private fun sheetColumn() = LinearLayout(service).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(Tokens.SCREEN_PADDING_H), dp(20), dp(Tokens.SCREEN_PADDING_H), dp(Tokens.SCREEN_PADDING_V))
+    /** 흰 바탕 + 위쪽 검정 선. 아래쪽은 휴대폰 내비게이션 바만큼 띄운다. */
+    private fun sheetContainer(orientation: Int) = LinearLayout(service).apply {
+        this.orientation = orientation
+        setPadding(dp(16), dp(14), dp(16), dp(14) + navBarInset())
         // 흰 바탕 + 위쪽 검정 3dp 선
         background = android.graphics.drawable.LayerDrawable(
             arrayOf<android.graphics.drawable.Drawable>(
@@ -238,14 +257,18 @@ class OverlayController(private val service: AccessibilityService) {
         val col = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Tokens.STOP)
-            setPadding(dp(Tokens.SCREEN_PADDING_H), dp(64), dp(Tokens.SCREEN_PADDING_H), dp(48))
+            setPadding(dp(Tokens.SCREEN_PADDING_H), dp(64), dp(Tokens.SCREEN_PADDING_H), dp(48) + navBarInset())
         }
         col.addView(ImageView(service).apply { setImageResource(R.drawable.ic_hand) }, LinearLayout.LayoutParams(dp(96), dp(96)))
         col.addView(text("여기서\n멈추세요", Tokens.TEXT_TITLE, bold = true, color = Tokens.PAPER),
             LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(Tokens.GAP) })
         col.addView(text("이 단계는 가족이나\n은행에 확인하세요.", Tokens.TEXT_GUIDE, bold = false, color = Tokens.PAPER),
             LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(Tokens.GAP) })
-        col.addView(button("알겠어요", Tokens.PAPER, Tokens.INK) { onDangerAcknowledged?.invoke() }, buttonLp())
+        col.addView(button("알겠어요", Tokens.PAPER, Tokens.INK) {
+            // 도움이 이미 끝났더라도 멈춤 화면은 반드시 닫힌다.
+            removeDanger()
+            onDangerAcknowledged?.invoke()
+        }, buttonLp())
         danger = add(col, params(MATCH, MATCH, Gravity.TOP, touchable = true))
     }
 
@@ -275,11 +298,14 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     /** design-policy 3장: 누르면 바탕이 검정으로, 짧은 진동. */
-    private fun button(label: String, fill: Int, textColor: Int, stroke: Int? = null, onClick: () -> Unit) =
+    private fun button(
+        label: String, fill: Int, textColor: Int, stroke: Int? = null, small: Boolean = false, onClick: () -> Unit,
+    ) =
         TextView(service).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.TEXT_BUTTON)
+            // small: 두 단추를 나란히 놓을 때 (24sp, 최소 글자 22sp 이상)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (small) Tokens.TEXT_BODY else Tokens.TEXT_BUTTON)
             typeface = weight(700)
             setTextColor(android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf()),

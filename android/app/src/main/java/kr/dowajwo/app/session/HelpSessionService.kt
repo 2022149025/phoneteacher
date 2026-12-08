@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.service.quicksettings.TileService
+import android.util.Log
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kr.dowajwo.app.BuildConfig
 import kr.dowajwo.app.R
 import kr.dowajwo.app.a11y.GuideAccessibilityService
@@ -139,7 +141,7 @@ class HelpSessionService : Service(), LiveHelper.Listener {
                 latestSnapshot = snap
                 if (SafetyGuard.isDangerous(snap)) {
                     dangerous = true
-                    scope.launch { enterDanger() }
+                    scope.launch { enterDanger("screen") }
                 }
                 masker.mask(frame, snap, scale)
             },
@@ -171,7 +173,10 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     private suspend fun connectLive(isReconnect: Boolean): Boolean {
         val helper = LiveHelper(scope, this)
         return try {
-            helper.connect()
+            Log.i(TAG, "Live connecting (model=${BuildConfig.LIVE_MODEL}, reconnect=$isReconnect)")
+            // 연결이 응답 없이 멈추면 '시작 중'에서 영영 안 넘어간다. 시간을 넘기면 실패로 본다.
+            withTimeout(CONNECT_TIMEOUT_MS) { helper.connect() }
+            Log.i(TAG, "Live connected")
             live = helper
             if (isReconnect) {
                 helper.notify(Prompts.resume(question.toString(), lastGuide))
@@ -180,7 +185,12 @@ class HelpSessionService : Service(), LiveHelper.Listener {
                 setState(SessionState.Listening)
             }
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 위험 멈춤·끝내기로 취소된 것. 실패가 아니므로 다시 연결하지 않는다.
+            helper.close()
+            throw e
         } catch (e: Exception) {
+            Log.w(TAG, "Live connect failed", e)
             helper.close()
             if (!isReconnect) reconnect()
             false
@@ -195,7 +205,7 @@ class HelpSessionService : Service(), LiveHelper.Listener {
             val service = a11y ?: return@launch
             val (w, h) = service.screenSize()
             val snap = service.snapshot()
-            if (SafetyGuard.isDangerous(snap)) { enterDanger(); return@launch }
+            if (SafetyGuard.isDangerous(snap)) { enterDanger("screen at point"); return@launch }
             val resolved = TargetResolver.resolve(x, y, label, snap, w, h)
             guideSteps++
             if (!resolved.verified) unverifiedSteps++
@@ -214,7 +224,7 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     }
 
     override fun onUnsafe() {
-        scope.launch { enterDanger() }
+        scope.launch { enterDanger("ai") }
     }
 
     override fun onUserSpeech(text: String) {
@@ -229,6 +239,7 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     }
 
     override fun onDisconnected(error: Throwable?) {
+        Log.w(TAG, "Live disconnected", error)
         scope.launch { reconnect() }
     }
 
@@ -251,11 +262,14 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     // ---------------------------------------------------------------- 위험 · 연결 끊김 · 끝내기
 
     /** PRD 6장 안전: 송금·결제·개인정보 입력 단계에서는 안내하지 않는다. AI 연결도 닫는다. */
-    private fun enterDanger() {
+    private fun enterDanger(reason: String) {
         if (finished || HelpSession.state.value == SessionState.Danger) return
+        Log.i(TAG, "danger: $reason")
         dangerous = true
         capturer?.setPaused(true)
+        // 취소가 그 자리에서 바로 돌 수 있다(Main.immediate). 그 사이 끝났으면 멈춤 화면을 그리지 않는다.
         reconnectJob?.cancel()
+        if (finished) return
         setState(SessionState.Danger)
         val helper = live
         live = null
@@ -278,6 +292,7 @@ class HelpSessionService : Service(), LiveHelper.Listener {
                 reconnects++
                 if (connectLive(isReconnect = true)) return@launch
             }
+            if (finished || dangerous) return@launch
             LocalVoice.say("연결이 잘 안 돼요. 조금 있다가 다시 눌러 주세요.")
             finish(UsageLog.Outcome.Failed)
         }
@@ -328,6 +343,7 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     // ---------------------------------------------------------------- 도우미
 
     private fun setState(next: SessionState, target: android.graphics.RectF? = null) {
+        Log.d(TAG, "state -> ${next::class.simpleName}")
         HelpSession.set(next)
         a11y?.overlay?.render(next, target)
         refreshTile()
@@ -374,6 +390,8 @@ class HelpSessionService : Service(), LiveHelper.Listener {
         private const val CHANNEL = "helping"
         private const val NOTIFICATION_ID = 1
         private const val TAP_DEBOUNCE_MS = 1500L
+        private const val CONNECT_TIMEOUT_MS = 15_000L
+        private const val TAG = "Dowajwo/Session"
         private val RECONNECT_WAITS_MS = listOf(1_000L, 3_000L, 6_000L)
 
         /** 지금 도와주고 있는 서비스. 디버그 테스트 장치가 AI 응답을 흉내 낼 때 쓴다. */

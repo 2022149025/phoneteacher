@@ -48,7 +48,7 @@ class StartHelpActivity : Activity() {
             mpm.createScreenCaptureIntent()
         }
         // design-policy 8-1장: 휴대폰이 띄우는 창이라 동그라미를 그릴 수 없어서 말로 안내한다.
-        LocalVoice.say("화면에 뜨는 작은 창에서 '시작'이라고 쓰인 곳을 눌러 주세요.")
+        LocalVoice.say("화면에 뜨는 작은 창에서 오른쪽 아래 파란 단추를 눌러 주세요.") // 픽셀은 '시작', 삼성은 '화면 공유'
         @Suppress("DEPRECATION")
         startActivityForResult(request, REQUEST_PROJECTION)
     }

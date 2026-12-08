@@ -1,6 +1,7 @@
 package kr.dowajwo.app.ai
 
 import android.Manifest
+import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
@@ -58,6 +59,7 @@ class LiveHelper(
     private var session: LiveSession? = null
     private val frames = Channel<ByteArray>(Channel.CONFLATED)
     private var frameJob: Job? = null
+    private var audioJob: Job? = null
 
     private val model by lazy {
         Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
@@ -72,16 +74,29 @@ class LiveHelper(
         )
     }
 
+    /** 연결만 기다린다. 음성 대화는 따로 띄운다 (대화가 이어지는 동안 돌아오지 않을 수 있다). */
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+    @android.annotation.SuppressLint("MissingPermission") // 이 함수의 @RequiresPermission 으로 호출하는 쪽이 확인한다.
     suspend fun connect() {
         val s = model.connect()
+        Log.i(TAG, "socket open, starting audio")
         session = s
-        s.startAudioConversation(
-            functionCallHandler = ::handleCall,
-            transcriptHandler = ::handleTranscript,
-            goAwayHandler = { listener.onDisconnected(null) }, // 서버가 곧 끊겠다고 알림 → 다시 연결
-            enableInterruptions = true,
-        )
+        audioJob = scope.launch {
+            try {
+                s.startAudioConversation(
+                    functionCallHandler = ::handleCall,
+                    transcriptHandler = ::handleTranscript,
+                    goAwayHandler = { listener.onDisconnected(null) }, // 서버가 곧 끊겠다고 알림 → 다시 연결
+                    enableInterruptions = true,
+                )
+                Log.i(TAG, "audio conversation started")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "audio conversation failed", e)
+                listener.onDisconnected(e)
+            }
+        }
         frameJob = scope.launch {
             for (jpeg in frames) {
                 val current = session ?: break
@@ -116,6 +131,8 @@ class LiveHelper(
     suspend fun close() {
         frameJob?.cancel()
         frameJob = null
+        audioJob?.cancel()
+        audioJob = null
         val s = session ?: return
         session = null
         try {
@@ -143,6 +160,7 @@ class LiveHelper(
     companion object {
         /** 차분한 여성 목소리. 현장 조사에서 어르신 반응을 보고 바꾼다. */
         private const val VOICE = "Kore"
+        private const val TAG = "Dowajwo/Live"
 
         private const val FN_POINT = "point_at"
         private const val FN_DONE = "task_done"
