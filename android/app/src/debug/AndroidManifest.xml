@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 디버그 빌드에만 들어간다. 배포 빌드에는 이 수신기가 없다. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".debug.FakeAiReceiver"
+            android:exported="true" />
+    </application>
+</manifest>

@@ -101,8 +101,20 @@ class OverlayController(private val service: AccessibilityService) {
         }
     }
 
-    private fun add(view: View, p: WindowManager.LayoutParams): View {
-        wm.addView(view, p); return view
+    /** 접근성 서비스 연결이 끊긴 뒤에 불리면 창을 만들 수 없다. 그때는 앱을 멈추지 않고 그리지 않는다. */
+    var onAddFailed: (() -> Unit)? = null
+
+    private fun <T : View> add(view: T, p: WindowManager.LayoutParams): T? {
+        return try {
+            wm.addView(view, p)
+            view
+        } catch (e: WindowManager.BadTokenException) {
+            onAddFailed?.invoke()
+            null
+        } catch (e: IllegalStateException) {
+            onAddFailed?.invoke()
+            null
+        }
     }
 
     private fun <T : View> remove(view: T?): T? {
@@ -136,8 +148,7 @@ class OverlayController(private val service: AccessibilityService) {
     private fun ensureGuide(): GuideView {
         guide?.let { return it }
         val v = GuideView(service)
-        add(v, params(MATCH, MATCH, Gravity.TOP or Gravity.START, touchable = false))
-        guide = v
+        guide = add(v, params(MATCH, MATCH, Gravity.TOP or Gravity.START, touchable = false))
         return v
     }
 
@@ -246,6 +257,10 @@ class OverlayController(private val service: AccessibilityService) {
         setTextColor(color)
         setLineSpacing(0f, 1.4f)
         typeface = weight(if (bold) 700 else 500)
+        // 한국어를 어절 단위로 줄바꿈한다 ("드/리려면" 방지).
+        if (Build.VERSION.SDK_INT >= 33) {
+            lineBreakWordStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
+        }
     }
 
     /** 굵기 500/700. Android 9 미만은 보통/굵게 두 가지뿐이라 500 도 굵게 보여 준다(가는 글꼴 금지). */

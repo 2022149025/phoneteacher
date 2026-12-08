@@ -47,10 +47,27 @@ class GuideAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    /**
+     * 이 서비스가 끊겼을 때 (어르신이 설정에서 끄거나, 시스템이 다시 시작할 때).
+     * 끊긴 뒤에는 안내 창을 그릴 수 없으므로 도움 서비스가 도움을 끝내야 한다.
+     */
+    @Volatile var onDisconnected: (() -> Unit)? = null
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        disconnect()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        disconnect()
+        super.onDestroy()
+    }
+
+    private fun disconnect() {
         if (instance === this) instance = null
         if (::overlay.isInitialized) overlay.clearAll()
-        super.onDestroy()
+        onUserAction = null
+        onDisconnected?.let { onDisconnected = null; it() }
     }
 
     /** 지금 화면을 읽는다. 우리 앱이 띄운 안내 창은 빼고 읽는다. */

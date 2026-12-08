@@ -106,6 +106,19 @@ class HelpSessionService : Service(), LiveHelper.Listener {
         service.overlay.onAgain = { setState(SessionState.Listening) }
         service.overlay.onDangerAcknowledged = { finish(UsageLog.Outcome.Unsafe) }
         service.onUserAction = { action -> scope.launch { onUserAction(action) } }
+        // 접근성 연결이 끊기면 누를 곳을 보여줄 수 없다. 앱을 멈추지 말고 도움을 끝낸다.
+        val lostScreenReading = {
+            scope.launch {
+                if (!finished) {
+                    a11y = null
+                    LocalVoice.say("화면 읽기가 꺼져서 여기서 멈출게요. 다시 켜고 눌러 주세요.")
+                    finish(UsageLog.Outcome.Failed)
+                }
+            }
+            Unit
+        }
+        service.onDisconnected = lostScreenReading
+        service.overlay.onAddFailed = lostScreenReading
 
         val mpm = getSystemService(MediaProjectionManager::class.java)
         val projection = mpm.getMediaProjection(resultCode, data) ?: run {
@@ -138,8 +151,14 @@ class HelpSessionService : Service(), LiveHelper.Listener {
         setState(SessionState.Starting)
         // 이 말이 끝난 뒤에 마이크를 연다. 앱 목소리를 어르신 말로 잘못 듣지 않게.
         LocalVoice.say("네, 말씀하세요.") {
-            scope.launch { if (!finished) connectLive(isReconnect = false) }
+            scope.launch {
+                if (finished) return@launch
+                // 디버그 빌드의 테스트 장치(FakeAiReceiver)가 AI 역할을 대신할 때는 연결하지 않는다.
+                if (BuildConfig.DEBUG && fakeAiForTest) setState(SessionState.Listening)
+                else connectLive(isReconnect = false)
+            }
         }
+        active = this
 
         timeLimitJob = scope.launch {
             delay(BuildConfig.MAX_SESSION_MINUTES * 60_000L)
@@ -267,12 +286,15 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     private fun finish(outcome: UsageLog.Outcome) {
         if (finished) return
         finished = true
+        if (active === this) active = null
         timeLimitJob?.cancel()
         reconnectJob?.cancel()
 
         capturer?.stop(); capturer = null
         masker?.close(); masker = null
         a11y?.onUserAction = null
+        a11y?.onDisconnected = null
+        a11y?.overlay?.onAddFailed = null
         a11y?.overlay?.clearAll()
         val helper = live
         live = null
@@ -353,6 +375,13 @@ class HelpSessionService : Service(), LiveHelper.Listener {
         private const val NOTIFICATION_ID = 1
         private const val TAP_DEBOUNCE_MS = 1500L
         private val RECONNECT_WAITS_MS = listOf(1_000L, 3_000L, 6_000L)
+
+        /** 지금 도와주고 있는 서비스. 디버그 테스트 장치가 AI 응답을 흉내 낼 때 쓴다. */
+        @Volatile internal var active: HelpSessionService? = null
+            private set
+
+        /** 디버그 빌드 전용: true 면 Gemini 에 연결하지 않고 테스트 장치의 신호만 받는다. */
+        @Volatile internal var fakeAiForTest = false
 
         /** 서비스가 끝난 뒤에도 기록을 마저 보내기 위한 범위. */
         private val LogScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

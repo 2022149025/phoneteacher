@@ -46,7 +46,7 @@ class PrivacyMasker {
         } ?: return
 
         for (block in result.textBlocks) for (line in block.lines) {
-            if (SENSITIVE_NUMBER.any { it.containsMatchIn(line.text) }) {
+            if (isSensitiveNumber(line.text)) {
                 line.boundingBox?.let { canvas.drawRect(RectF(it).apply { inset(-4f, -4f) }, paint) }
             }
         }
@@ -64,5 +64,8 @@ class PrivacyMasker {
             Regex("\\d{2,6}-\\d{2,6}-\\d{2,7}(-\\d{1,3})?"),            // 계좌번호
             Regex("\\d{10,}"),                                          // 하이픈 없는 긴 번호
         )
+
+        /** 글자 인식으로 읽은 한 줄이 가려야 할 번호를 담고 있으면 true. */
+        fun isSensitiveNumber(text: String): Boolean = SENSITIVE_NUMBER.any { it.containsMatchIn(text) }
     }
 }

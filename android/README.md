@@ -31,6 +31,8 @@
      subst W: "C:\Users\<사용자>\OneDrive\바탕 화면\help me\android"
      ```
    - 명령줄 빌드: `W:\gradlew.bat assembleDebug` (JDK 17, `local.properties`의 `sdk.dir` 필요)
+   - 단위 테스트: `W:\gradlew.bat testDebugUnitTest` (휴대폰 없이 PC에서 돈다. `app/src/test/`)
+     - 위험 단계 감지(`SafetyGuardTest`), 번호 가림(`SensitiveNumberTest`), AI 위치 보정(`TargetResolverTest`), AI 규칙 문장(`PromptsTest`)
 2. **Firebase 프로젝트**
    1. Firebase 콘솔에서 프로젝트를 만들고 Android 앱(`kr.dowajwo.app`)을 추가한다.
    2. 받은 `google-services.json`을 `app/` 폴더에 넣는다. 이 파일이 없으면 빌드가 실패한다.
@@ -66,5 +68,12 @@ service cloud.firestore {
 ## 아직 확인하지 못한 것
 
 - **빌드:** `assembleDebug`는 통과했다(2026-12-06, Kotlin 2.4.21 · AGP 8.11.1 · Firebase BOM 35.2.0). 이때는 실제 Firebase 설정 대신 임시 `google-services.json`을 썼으므로, AI 연결은 아직 실제로 해 보지 않았다.
+- **에뮬레이터 (2026-12-06, Android 15 / API 35):** 처음 허락 받기 4단계, 상단 '도와줘' 칸 → 허락 창, 듣는 중 판, 안내 동그라미(접근성 정보로 위치 보정)와 아래 앱으로 터치 통과, 생각 중 → 완료 판('또 물어볼래요'/'끝내기'), 위험 멈춤 화면, 도움 중 접근성이 꺼질 때 멈춤(앱 안 죽음)을 확인했다. AI 답 대신 디버그 빌드의 `debug/FakeAiReceiver`로 AI 함수 호출을 흉내 냈다.
+  ```
+  adb shell am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a fake_ai --ez on true   # AI 연결 대신 흉내
+  adb shell "am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a point --ei x 300 --ei y 1100 --es label 연결된\ 기기 --es sentence 여기를\ 누르세요"
+  adb shell am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a unsafe   # 또는 -a done
+  ```
+  - 도움 중에 `uiautomator dump`를 쓰면 시스템이 접근성 서비스를 끊는다. 이때 도움이 멈추는 것이 맞는 동작이다.
 - **실제 휴대폰:** 화면 같이 보기 허락 창이 매번 뜨는지, 접근성 창이 다른 앱 터치를 막지 않는지, 사투리 인식이 되는지는 실제 휴대폰으로 확인해야 한다.
 - **비용 상한:** 1회 사용 시간은 `dowajwo.maxSessionMinutes`(기본 10분)로만 막아 두었다. PRD 비용 상한이 정해지면 고친다.
