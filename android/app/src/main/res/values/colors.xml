@@ -6,4 +6,6 @@
     <color name="action">#FF0047AB</color>
     <color name="stop">#FFA00000</color>
     <color name="line">#FF6B6B6B</color>
+    <!-- 예외: 앱 아이콘 바탕에만 쓴다 (폰선생 주황). 앱 화면 안에서는 쓰지 않는다. -->
+    <color name="icon_background">#FFD9480F</color>
 </resources>

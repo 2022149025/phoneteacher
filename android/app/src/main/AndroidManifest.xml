@@ -57,7 +57,7 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- F5 상단 빠른 설정 '도와줘' 칸 -->
+        <!-- F5 상단 빠른 설정 '폰선생' 칸 -->
         <service
             android:name=".tile.HelpTileService"
             android:exported="true"

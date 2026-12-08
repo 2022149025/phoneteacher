@@ -114,14 +114,14 @@ class MainActivity : ComponentActivity() {
                 askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
             Consent.ScreenReading -> {
-                LocalVoice.say("다음 화면에서 '도와줘'를 찾아 눌러 켜 주세요.")
+                LocalVoice.say("다음 화면에서 '폰선생'을 찾아 눌러 켜 주세요.")
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
             Consent.QuickTile -> requestTile()
         }
     }
 
-    /** design-policy 8-1장: 상단 빠른 설정 판에 '도와줘' 칸 넣기. */
+    /** design-policy 8-1장: 상단 빠른 설정 판에 '폰선생' 칸 넣기. */
     private fun requestTile() {
         Readiness.markTileAsked(this)
         if (Build.VERSION.SDK_INT >= 33) {

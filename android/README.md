@@ -1,4 +1,4 @@
-# 도와줘 — Android 앱
+# 폰선생 — Android 앱
 
 [PRD](../PRD.md)의 F1~F5를 구현한 프로토타입이다. 디자인은 [디자인 정책](../docs/design-policy.md)을 따른다.
 
@@ -15,7 +15,7 @@
 | `privacy/SafetyGuard` | 송금·결제·비밀번호 단계면 안내를 멈춤 | 6장 안전 |
 | `ai/LiveHelper`, `ai/Prompts` | Firebase AI Logic → Gemini Live (음성 대화, 끼어들기, 함수 호출) | F2, F3 |
 | `overlay/` | 동그라미·화살표, 안내 글자, 듣는 중 판, 멈춤 화면 / AI 위치를 접근성 정보로 확인 | F4, 10장 |
-| `tile/HelpTileService` | 상단 빠른 설정 '도와줘' 칸 | F5 |
+| `tile/HelpTileService` | 상단 빠른 설정 '폰선생' 칸 | F5 |
 | `data/UsageLog` | 사용 기록(화면·목소리·대화 내용 없음) → Firestore | 2장 지표 |
 
 설계 메모
@@ -60,15 +60,15 @@ service cloud.firestore {
 ## 어르신 휴대폰에 설치할 때 (파일럿)
 
 - APK로 직접 설치하면 Android 13부터 접근성 켜기가 막혀 있다. 이렇게 푼다.
-  1. **설정 > 애플리케이션 > 도와줘 > ⋮ > 제한된 설정 허용**을 누른다.
-  2. **접근성 > 도와줘**를 켠다.
-- Android 12 이하는 앱이 상단 칸을 대신 넣을 수 없다. 빠른 설정 판 편집에서 '도와줘' 칸을 **첫 줄 맨 앞**으로 옮겨 드린다.
+  1. **설정 > 애플리케이션 > 폰선생 > ⋮ > 제한된 설정 허용**을 누른다.
+  2. **접근성 > 폰선생**을 켠다.
+- Android 12 이하는 앱이 상단 칸을 대신 넣을 수 없다. 빠른 설정 판 편집에서 '폰선생' 칸을 **첫 줄 맨 앞**으로 옮겨 드린다.
 - 화면을 손가락으로 내리는 동작은 처음 한 번 함께 해 본다.
 
 ## 아직 확인하지 못한 것
 
 - **빌드:** `assembleDebug`는 통과했다(2026-12-06, Kotlin 2.4.21 · AGP 8.11.1 · Firebase BOM 35.2.0). 이때는 실제 Firebase 설정 대신 임시 `google-services.json`을 썼으므로, AI 연결은 아직 실제로 해 보지 않았다.
-- **에뮬레이터 (2026-12-06, Android 15 / API 35):** 처음 허락 받기 4단계, 상단 '도와줘' 칸 → 허락 창, 듣는 중 판, 안내 동그라미(접근성 정보로 위치 보정)와 아래 앱으로 터치 통과, 생각 중 → 완료 판('또 물어볼래요'/'끝내기'), 위험 멈춤 화면, 도움 중 접근성이 꺼질 때 멈춤(앱 안 죽음)을 확인했다. AI 답 대신 디버그 빌드의 `debug/FakeAiReceiver`로 AI 함수 호출을 흉내 냈다.
+- **에뮬레이터 (2026-12-06, Android 15 / API 35):** 처음 허락 받기 4단계, 상단 '폰선생' 칸 → 허락 창, 듣는 중 판, 안내 동그라미(접근성 정보로 위치 보정)와 아래 앱으로 터치 통과, 생각 중 → 완료 판('또 물어볼래요'/'끝내기'), 위험 멈춤 화면, 도움 중 접근성이 꺼질 때 멈춤(앱 안 죽음)을 확인했다. AI 답 대신 디버그 빌드의 `debug/FakeAiReceiver`로 AI 함수 호출을 흉내 냈다.
   ```
   adb shell am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a fake_ai --ez on true   # AI 연결 대신 흉내
   adb shell "am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a point --ei x 300 --ei y 1100 --es label 연결된\ 기기 --es sentence 여기를\ 누르세요"

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">도와줘</string>
-    <string name="tile_label">도와줘</string>
+    <string name="app_name">폰선생</string>
+    <string name="tile_label">폰선생</string>
     <string name="tile_subtitle_idle">눌러서 물어보기</string>
     <string name="tile_subtitle_active">듣고 있어요</string>
-    <string name="a11y_label">도와줘 — 화면 보고 안내하기</string>
+    <string name="a11y_label">폰선생 — 화면 보고 안내하기</string>
     <string name="a11y_description">어디를 누를지 알려 드리려고 화면에 있는 글자와 단추 위치를 읽고, 누를 곳에 동그라미를 그립니다. 비밀번호와 계좌번호는 읽지 않고 가립니다. 대신 누르지는 않습니다.</string>
     <string name="notification_channel">화면을 같이 보는 중</string>
     <string name="notification_title">화면을 같이 보는 중</string>

@@ -83,11 +83,11 @@ private fun copyFor(step: Consent): ConsentCopy = when (step) {
         allow = "허락할게요",
     )
     Consent.QuickTile -> ConsentCopy(
-        title = "위쪽에 '도와줘' 칸을\n넣을까요?",
+        title = "위쪽에 '폰선생' 칸을\n넣을까요?",
         why = if (Build.VERSION.SDK_INT >= 33)
-            "화면 맨 위를 손가락으로 내리면 '도와줘' 칸이 보여요. 막힌 화면에서 바로 누르시면 돼요."
+            "화면 맨 위를 손가락으로 내리면 '폰선생' 칸이 보여요. 막힌 화면에서 바로 누르시면 돼요."
         else
-            "화면 맨 위를 내렸을 때 '도와줘' 칸이 보이게, 도와드리는 분이 넣어 드릴게요.",
+            "화면 맨 위를 내렸을 때 '폰선생' 칸이 보이게, 도와드리는 분이 넣어 드릴게요.",
         allow = if (Build.VERSION.SDK_INT >= 33) "넣을게요" else "알겠어요",
     )
 }
