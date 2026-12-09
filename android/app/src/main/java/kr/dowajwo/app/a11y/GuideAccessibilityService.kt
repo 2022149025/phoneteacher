@@ -26,6 +26,10 @@ class GuideAccessibilityService : AccessibilityService() {
 
     /** 어르신이 화면의 무언가를 눌렀거나 화면이 바뀌었을 때. 도움 서비스가 설정한다. */
     @Volatile var onUserAction: ((kind: UserAction) -> Unit)? = null
+        set(value) { field = value; lastWindowKey = null }
+
+    /** 마지막으로 본 화면(앱/화면 이름). 같은 화면의 반복 신호를 거르는 데 쓴다. */
+    private var lastWindowKey: String? = null
 
     enum class UserAction { Clicked, ScreenChanged }
 
@@ -35,13 +39,53 @@ class GuideAccessibilityService : AccessibilityService() {
         instance = this
     }
 
+    /**
+     * 최근에 잠깐 떴다 사라진 알림 글자(토스트, 예: "사진이 저장되었습니다").
+     * 토스트는 화면 구조에 남지 않아서, AI가 "다 됐다"고 할 때 근거를 확인하려고 따로 모아 둔다.
+     * 다른 앱의 알림(문자 내용 등)은 모으지 않는다. 메모리에만 두고 20초가 지나면 버린다.
+     */
+    private val recentToasts = ArrayDeque<Pair<Long, String>>()
+
+    fun recentToastText(withinMs: Long = TOAST_KEEP_MS): String = synchronized(recentToasts) {
+        val since = android.os.SystemClock.elapsedRealtime() - withinMs
+        recentToasts.filter { it.first >= since }.joinToString(" ") { it.second }
+    }
+
+    private fun rememberToast(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED &&
+            event.parcelableData is android.app.Notification
+        ) return // 상단 알림은 개인 내용이 많다. 토스트만 모은다.
+        val text = event.text.joinToString(" ").trim()
+        if (text.isEmpty()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(recentToasts) {
+            recentToasts.addLast(now to text.take(200))
+            while (recentToasts.isNotEmpty() && recentToasts.first().first < now - TOAST_KEEP_MS) recentToasts.removeFirst()
+            while (recentToasts.size > 10) recentToasts.removeFirst()
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString()
         if (pkg == packageName) return // 우리 앱이 그린 창은 무시
-        val listener = onUserAction ?: return
+        val listener = onUserAction ?: return // 도움 중일 때만 본다
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT
+        ) {
+            rememberToast(event)
+            return
+        }
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> listener(UserAction.Clicked)
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> listener(UserAction.ScreenChanged)
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                // 같은 화면에서도 이 신호가 자주 온다(카카오톡 사진 보기의 단추 줄 보이기/숨기기, 상단 알림줄 등).
+                // 그때마다 알리면 동그라미가 바로 지워지고 AI가 다시 안내한다. 다른 화면으로 바뀔 때만 알린다.
+                if (pkg == null || pkg in IGNORED_WINDOW_PACKAGES) return
+                val key = "$pkg/${event.className}"
+                if (key == lastWindowKey) return
+                lastWindowKey = key
+                listener(UserAction.ScreenChanged)
+            }
         }
     }
 
@@ -129,6 +173,15 @@ class GuideAccessibilityService : AccessibilityService() {
     companion object {
         private const val MAX_NODES = 400
         private const val MAX_DEPTH = 40
+        private const val TOAST_KEEP_MS = 20_000L
+
+        /** 화면 전환으로 치지 않는 창: 상단 알림줄·키보드 등. */
+        private val IGNORED_WINDOW_PACKAGES = setOf(
+            "com.android.systemui",
+            "com.samsung.android.honeyboard",
+            "com.google.android.inputmethod.latin",
+            "com.sec.android.inputmethod",
+        )
 
         /** 켜져 있을 때만 값이 있다. */
         @Volatile var instance: GuideAccessibilityService? = null

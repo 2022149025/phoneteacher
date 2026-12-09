@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             DowajwoTheme {
                 val state by HelpSession.state.collectAsStateWithLifecycle()
+                // 이 화면의 '도와줘'로 시작했으면, 도움이 시작되는 순간 폰선생 화면을 비켜 준다.
+                // 그대로 두면 AI가 폰선생 화면('그만할래요' 단추)을 보고 그걸 누르라고 안내한다.
+                // 비켜 주면 원래 보던 화면(보통 홈 화면)이 나와서 AI가 거기서부터 안내한다.
+                LaunchedEffect(state.isActive) {
+                    if (state.isActive && helpStartedHere) {
+                        helpStartedHere = false
+                        moveTaskToBack(true)
+                    }
+                }
                 // refresh 를 읽어서, 값이 바뀔 때마다 허락 상태를 다시 계산한다.
                 val all = refresh.let { Readiness.pending(this@MainActivity) }
                 val pending = if (forceOnboarding) all else all.filterNot { it in skipped }
@@ -104,8 +114,12 @@ class MainActivity : ComponentActivity() {
             LocalVoice.say("먼저 준비를 마쳐 주세요.")
             return
         }
+        helpStartedHere = true
         startActivity(StartHelpActivity.intent(this, EntryPoint.Home))
     }
+
+    /** 이 화면의 '도와줘'로 도움을 시작했는지. 허락 창에서 취소하면 다음 시작 때 다시 정해진다. */
+    private var helpStartedHere = false
 
     private fun allow(step: Consent) {
         when (step) {

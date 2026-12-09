@@ -12,16 +12,15 @@
 | `capture/ScreenCapturer` | 화면 1초 1장, 긴 변 768px JPEG | F1 |
 | `a11y/GuideAccessibilityService` | 화면 글자·단추 위치 읽기, 누름 감지, 안내 창 그리기 | F1, F4 |
 | `privacy/PrivacyMasker` | 비밀번호 칸 + 계좌·카드·주민번호 모양 숫자를 기기 안에서 검정으로 가림 | 6장 개인정보 |
-| `privacy/SafetyGuard` | 송금·결제·비밀번호 단계면 안내를 멈춤 | 6장 안전 |
-| `ai/LiveHelper`, `ai/Prompts` | Firebase AI Logic → Gemini Live (음성 대화, 끼어들기, 함수 호출) | F2, F3 |
-| `overlay/` | 동그라미·화살표, 안내 글자, 듣는 중 판, 멈춤 화면 / AI 위치를 접근성 정보로 확인 | F4, 10장 |
+| `privacy/SafetyGuard` | AI에게 보내기 전에 가릴 비밀번호·계좌번호 칸 고르기 | 6장 안전 |
+| `ai/LiveHelper`, `ai/Prompts` | Firebase AI Logic → Gemini Live (음성 대화, 함수 호출. AI가 말하는 동안 마이크는 쉼) | F2, F3 |
+| `overlay/` | 동그라미·화살표, 안내 글자, 듣는 중 판 / AI 위치를 접근성 정보로 확인 | F4, 10장 |
 | `tile/HelpTileService` | 상단 빠른 설정 '폰선생' 칸 | F5 |
 | `data/UsageLog` | 사용 기록(화면·목소리·대화 내용 없음) → Firestore | 2장 지표 |
 
 설계 메모
 - 안내 동그라미는 '다른 앱 위 표시' 권한이 아니라 **접근성 서비스 창**으로 그린다. Android 12부터 다른 앱 위 창은 아래로 가는 터치를 막지만, 접근성 창은 막지 않는다. 그래서 받아야 할 권한이 하나 줄었다.
 - AI는 `point_at(x, y, label, sentence)` 함수로 누를 곳을 알려 온다. 앱은 같은 글자의 단추를 화면 구조에서 찾아 위치를 바로잡는다(`TargetResolver`). 찾지 못한 안내 수는 `unverifiedSteps`로 기록해 안내 정확도 지표에 쓴다.
-- 위험 단계는 AI보다 먼저 기기 안에서 잡는다. 잡히면 화면을 더 보내지 않고 AI 연결도 닫는다.
 
 ## 처음 준비
 
@@ -32,7 +31,7 @@
      ```
    - 명령줄 빌드: `W:\gradlew.bat assembleDebug` (JDK 17, `local.properties`의 `sdk.dir` 필요)
    - 단위 테스트: `W:\gradlew.bat testDebugUnitTest` (휴대폰 없이 PC에서 돈다. `app/src/test/`)
-     - 위험 단계 감지(`SafetyGuardTest`), 번호 가림(`SensitiveNumberTest`), AI 위치 보정(`TargetResolverTest`), AI 규칙 문장(`PromptsTest`)
+     - 가릴 칸 고르기(`SafetyGuardTest`), 번호 가림(`SensitiveNumberTest`), AI 위치 보정(`TargetResolverTest`), AI 규칙 문장(`PromptsTest`)
 2. **Firebase 프로젝트**
    1. Firebase 콘솔에서 프로젝트를 만들고 Android 앱(`kr.dowajwo.app`)을 추가한다.
    2. 받은 `google-services.json`을 `app/` 폴더에 넣는다. 이 파일이 없으면 빌드가 실패한다.
@@ -72,7 +71,7 @@ service cloud.firestore {
   ```
   adb shell am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a fake_ai --ez on true   # AI 연결 대신 흉내
   adb shell "am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a point --ei x 300 --ei y 1100 --es label 연결된\ 기기 --es sentence 여기를\ 누르세요"
-  adb shell am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a unsafe   # 또는 -a done
+  adb shell am broadcast -n kr.dowajwo.app/.debug.FakeAiReceiver -a done
   ```
   - 도움 중에 `uiautomator dump`를 쓰면 시스템이 접근성 서비스를 끊는다. 이때 도움이 멈추는 것이 맞는 동작이다.
 - **실제 휴대폰:** 화면 같이 보기 허락 창이 매번 뜨는지, 접근성 창이 다른 앱 터치를 막지 않는지, 사투리 인식이 되는지는 실제 휴대폰으로 확인해야 한다.

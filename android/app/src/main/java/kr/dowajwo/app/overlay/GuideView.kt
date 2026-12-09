@@ -23,6 +23,7 @@ class GuideView(context: Context) : View(context) {
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Int) = v * density
+    private val MAX_DIAMETER_RATIO = 0.6f
 
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; color = Tokens.ACTION; strokeWidth = dp(Tokens.OVERLAY_RING)
@@ -77,7 +78,10 @@ class GuideView(context: Context) : View(context) {
         getLocationOnScreen(loc)
         val cx = t.centerX() - loc[0]
         val cy = t.centerY() - loc[1]
-        val base = max(max(t.width(), t.height()) + dp(Tokens.OVERLAY_MARGIN), dp(Tokens.OVERLAY_MIN_DIAMETER))
+        // 넓은 요소(대화 한 줄 전체 등)를 감싸면 동그라미가 화면 밖까지 커져 어디를 누를지 모른다.
+        // 지름은 화면 폭의 60%를 넘지 않게 한다.
+        val wanted = max(max(t.width(), t.height()) + dp(Tokens.OVERLAY_MARGIN), dp(Tokens.OVERLAY_MIN_DIAMETER))
+        val base = if (width > 0) minOf(wanted, width * MAX_DIAMETER_RATIO) else wanted
         val r = base / 2f * pulse
 
         canvas.drawCircle(cx, cy, r, halo)

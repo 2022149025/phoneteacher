@@ -20,8 +20,6 @@ sealed interface SessionState {
     data class Done(val sentence: String) : SessionState
     /** "다시 연결하고 있어요". */
     data object Reconnecting : SessionState
-    /** 송금·결제·비밀번호 단계 — 빨강 멈춤 화면. */
-    data object Danger : SessionState
 
     val isActive: Boolean get() = this != Idle
 }

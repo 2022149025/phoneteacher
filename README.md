@@ -132,8 +132,7 @@ Apps Script 코드를 고친 뒤에는 **배포 관리 → 수정 → 버전: �
 
 ```
 landing/
-├─ index.html              페이지 (소개, 내려받기 단추, 사용법, 설치법)
-├─ style.css               디자인 (흰색·검정·파랑, 글자 22px 이상, 그라데이션 없음)
+├─ index.html              페이지 한 장 (Tailwind CDN). 맨 위 DOWNLOAD_URL · YOUTUBE_EMBED_URL · HERO_IMAGE_URL 만 바꾸면 링크가 바뀜
 ├─ tracker.js              방문자·클릭 기록 → 구글 시트
 ├─ images/app-icon.png     앱 아이콘
 └─ download/phoneteacher.apk   앱 설치 파일

@@ -15,7 +15,6 @@ import kr.dowajwo.app.session.HelpSessionService
  *   adb shell am broadcast -n $R -a point --ei x 500 --ei y 300 --es label 저장 --es sentence "'저장'을 누르세요."
  *   adb shell am broadcast -n $R -a speech --es text "사진 저장하고 싶어"
  *   adb shell am broadcast -n $R -a done --es sentence "다 됐어요. 잘하셨어요."
- *   adb shell am broadcast -n $R -a unsafe
  */
 class FakeAiReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -38,8 +37,7 @@ class FakeAiReceiver : BroadcastReceiver() {
                 intent.getStringExtra("sentence").orEmpty(),
             )
             "speech" -> session.onUserSpeech(intent.getStringExtra("text").orEmpty())
-            "done" -> session.onDone(intent.getStringExtra("sentence").orEmpty())
-            "unsafe" -> session.onUnsafe()
+            "done" -> session.acceptDone(intent.getStringExtra("sentence").orEmpty())
             else -> Log.w(TAG, "모르는 신호: $action")
         }
         Log.i(TAG, "sent $action")

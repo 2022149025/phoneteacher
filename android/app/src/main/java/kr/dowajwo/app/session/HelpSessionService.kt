@@ -29,13 +29,13 @@ import kr.dowajwo.app.BuildConfig
 import kr.dowajwo.app.R
 import kr.dowajwo.app.a11y.GuideAccessibilityService
 import kr.dowajwo.app.a11y.ScreenSnapshot
+import kr.dowajwo.app.ai.DoneCheck
 import kr.dowajwo.app.ai.LiveHelper
 import kr.dowajwo.app.ai.Prompts
 import kr.dowajwo.app.capture.ScreenCapturer
 import kr.dowajwo.app.data.UsageLog
 import kr.dowajwo.app.overlay.TargetResolver
 import kr.dowajwo.app.privacy.PrivacyMasker
-import kr.dowajwo.app.privacy.SafetyGuard
 import kr.dowajwo.app.tile.HelpTileService
 import kr.dowajwo.app.ui.MainActivity
 
@@ -59,7 +59,6 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     private var reconnectJob: Job? = null
 
     @Volatile private var latestSnapshot: ScreenSnapshot = ScreenSnapshot.EMPTY
-    @Volatile private var dangerous = false
     private var finished = false
 
     // 사용 기록
@@ -73,6 +72,9 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     private val question = StringBuilder()
     private var lastGuide: String? = null
     private var lastTapAt = 0L
+    private var thinkingJob: Job? = null
+    private val doneRejections = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var userConfirmed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -106,7 +108,6 @@ class HelpSessionService : Service(), LiveHelper.Listener {
         // 화면 위 표시: 상태가 바뀔 때마다 다시 그린다.
         service.overlay.onStop = { finish(UsageLog.Outcome.Stopped) }
         service.overlay.onAgain = { setState(SessionState.Listening) }
-        service.overlay.onDangerAcknowledged = { finish(UsageLog.Outcome.Unsafe) }
         service.onUserAction = { action -> scope.launch { onUserAction(action) } }
         // 접근성 연결이 끊기면 누를 곳을 보여줄 수 없다. 앱을 멈추지 말고 도움을 끝낸다.
         val lostScreenReading = {
@@ -136,16 +137,15 @@ class HelpSessionService : Service(), LiveHelper.Listener {
             screenHeight = h,
             densityDpi = resources.displayMetrics.densityDpi,
             onFrame = { frame, scale ->
-                // 캡처 스레드. 같은 순간의 화면 구조로 위험 판단과 가림을 한다.
+                // 캡처 스레드. 같은 순간의 화면 구조로 개인정보 칸을 가린다.
                 val snap = service.snapshot()
                 latestSnapshot = snap
-                if (SafetyGuard.isDangerous(snap)) {
-                    dangerous = true
-                    scope.launch { enterDanger("screen") }
-                }
                 masker.mask(frame, snap, scale)
             },
-            onJpeg = { jpeg -> if (!dangerous) live?.sendFrame(jpeg) },
+            onJpeg = { jpeg ->
+                live?.sendFrame(jpeg)
+                if (BuildConfig.DEBUG) keepDebugFrame(jpeg)
+            },
             // 어르신이 휴대폰 위쪽의 '공유 중지'로 끈 경우
             onProjectionStopped = { scope.launch { finish(UsageLog.Outcome.Stopped) } },
         ).also { it.start() }
@@ -201,12 +201,28 @@ class HelpSessionService : Service(), LiveHelper.Listener {
 
     override fun onPoint(x: Int, y: Int, label: String, sentence: String) {
         scope.launch {
-            if (dangerous || finished) return@launch
+            if (finished) return@launch
             val service = a11y ?: return@launch
             val (w, h) = service.screenSize()
             val snap = service.snapshot()
-            if (SafetyGuard.isDangerous(snap)) { enterDanger("screen at point"); return@launch }
             val resolved = TargetResolver.resolve(x, y, label, snap, w, h)
+            // AI가 폰선생의 '그만' 단추를 누르라고 하면 도움이 끝나 버린다. 그리지 않고 다시 묻는다.
+            val stop = service.overlay.stopButtonRect()
+            val pointsAtStop = label.contains("그만") ||
+                (stop != null && stop.contains(resolved.rect.centerX(), resolved.rect.centerY()))
+            if (pointsAtStop) {
+                Log.w(TAG, "AI pointed at the stop button; asking again")
+                live?.notify(Prompts.stopButtonPointed())
+                return@launch
+            }
+            // AI가 말한 글자가 지금 화면에 없다: 지난 화면을 보고 말했거나 지어낸 것. 띄우지 않고 다시 묻는다.
+            if (resolved.labelMissing) {
+                Log.w(TAG, "label '$label' not on screen; asking again")
+                capturer?.captureSoon(0)
+                live?.notify(Prompts.labelNotOnScreen(label, question.toString()))
+                return@launch
+            }
+            if (BuildConfig.DEBUG) Log.d(TAG, "circle at ${resolved.rect} verified=${resolved.verified}")
             guideSteps++
             if (!resolved.verified) unverifiedSteps++
             lastGuide = sentence
@@ -214,17 +230,55 @@ class HelpSessionService : Service(), LiveHelper.Listener {
         }
     }
 
-    override fun onDone(sentence: String) {
+    override fun onDone(sentence: String, evidence: String): String? {
+        if (finished) return null
+        // AI가 든 근거 글자가 화면이나 최근 알림에 없으면 받아들이지 않는다.
+        // 근거가 없어도 어르신이 "됐어", "네" 하고 직접 확인해 주셨으면 받아들인다(화면 글자를 못 읽는 앱 대비).
+        // (예전에는 두 번 돌려보낸 뒤 그냥 받아들였더니, 톡서랍에 올린 것을 사진 저장으로 끝내 버렸다.)
+        val service = a11y
+        val screen = service?.snapshot()?.allText.orEmpty()
+        val toasts = service?.recentToastText().orEmpty()
+        val backed = DoneCheck.isBacked(evidence, screen, toasts)
+        if (!backed && !userConfirmed) {
+            val n = doneRejections.incrementAndGet()
+            Log.i(TAG, "task_done rejected #$n (evidence='$evidence')")
+            return if (n <= MAX_DONE_REJECTIONS) {
+                "화면에서 '$evidence' 글자를 찾지 못했어요. 아직 끝나지 않았을 수 있어요. " +
+                    "마무리하지 말고, 가장 최근 화면을 보고 다음에 누를 곳을 point_at 으로 안내하세요."
+            } else {
+                "화면에서 끝났다는 표시를 찾지 못했어요. 마무리하지 말고, 어르신께 " +
+                    "\"원하시던 대로 됐는지 화면을 보시고 말씀해 주세요\"라고 짧게 여쭤보세요. " +
+                    "어르신이 됐다고 하시면 그때 task_done 을 다시 부르세요."
+            }
+        }
+        doneRejections.set(0)
+        userConfirmed = false
+        acceptDone(sentence)
+        return null
+    }
+
+    /**
+     * 디버그 빌드에서만: AI에게 보낸 화면(가림 처리 뒤) 최근 8장을 앱 전용 폴더에 남긴다.
+     * 안내가 이상할 때 AI가 실제로 무엇을 봤는지 확인하는 용도. 출시 빌드에는 없다.
+     */
+    private fun keepDebugFrame(jpeg: ByteArray) {
+        try {
+            val dir = java.io.File(cacheDir, "frames").apply { mkdirs() }
+            val n = debugFrameCount++ % 8
+            java.io.File(dir, "frame_$n.jpg").writeBytes(jpeg)
+        } catch (_: Exception) {
+        }
+    }
+    private var debugFrameCount = 0
+
+    /** FakeAiReceiver(디버그) 와 [onDone] 이 쓴다. */
+    fun acceptDone(sentence: String) {
         scope.launch {
-            if (dangerous || finished) return@launch
+            if (finished) return@launch
             setState(SessionState.Done(sentence))
             question.clear()
             lastGuide = null
         }
-    }
-
-    override fun onUnsafe() {
-        scope.launch { enterDanger("ai") }
     }
 
     override fun onUserSpeech(text: String) {
@@ -232,9 +286,12 @@ class HelpSessionService : Service(), LiveHelper.Listener {
             val state = HelpSession.state.value
             if (state == SessionState.Listening || state is SessionState.Done) {
                 question.clear()
+                doneRejections.set(0); userConfirmed = false
                 setState(SessionState.Thinking)
             }
             if (question.length < 300) question.append(text)
+            // 다 됐는지 여쭌 뒤 어르신이 "네, 됐어" 하고 확인해 주신 경우.
+            if (doneRejections.get() > MAX_DONE_REJECTIONS && AFFIRM.containsMatchIn(text)) userConfirmed = true
         }
     }
 
@@ -245,41 +302,61 @@ class HelpSessionService : Service(), LiveHelper.Listener {
 
     // ---------------------------------------------------------------- 어르신이 누름
 
+    /**
+     * 어르신이 누르거나 화면이 바뀌면 AI에게 알린다. AI는 새 그림만으로는 말을 시작하지 않으므로,
+     * 알리지 않으면 화면이 바뀌어도 다음 안내가 오지 않는다.
+     * 안내 중(Guiding)뿐 아니라 AI가 아직 안내하지 않은 생각 중(Thinking)에도 알린다.
+     */
     private fun onUserAction(action: GuideAccessibilityService.UserAction) {
-        if (HelpSession.state.value !is SessionState.Guiding) return
+        val state = HelpSession.state.value
+        if (state !is SessionState.Guiding && state != SessionState.Thinking) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastTapAt < TAP_DEBOUNCE_MS) return
         lastTapAt = now
-        // 눌렀으면 동그라미를 지우고, 새 화면을 먼저 보낸 뒤 다음 단계를 묻는다.
+        Log.d(TAG, "user action: $action in ${state::class.simpleName}")
+        // 동그라미를 지우고, 새 화면을 먼저 보낸 뒤 다음 단계를 묻는다.
         setState(SessionState.Thinking)
-        capturer?.captureSoon(500)
+        capturer?.captureSoon(SETTLE_CAPTURE_MS)
+        val goal = question.toString()
         scope.launch {
-            delay(900)
-            if (!dangerous && !finished) live?.notify(Prompts.USER_TAPPED)
+            delay(SETTLE_NOTIFY_MS)
+            if (finished) return@launch
+            live?.notify(
+                when (action) {
+                    GuideAccessibilityService.UserAction.Clicked -> Prompts.tapped(goal)
+                    GuideAccessibilityService.UserAction.ScreenChanged -> Prompts.screenChanged(goal)
+                }
+            )
         }
     }
 
-    // ---------------------------------------------------------------- 위험 · 연결 끊김 · 끝내기
-
-    /** PRD 6장 안전: 송금·결제·개인정보 입력 단계에서는 안내하지 않는다. AI 연결도 닫는다. */
-    private fun enterDanger(reason: String) {
-        if (finished || HelpSession.state.value == SessionState.Danger) return
-        Log.i(TAG, "danger: $reason")
-        dangerous = true
-        capturer?.setPaused(true)
-        // 취소가 그 자리에서 바로 돌 수 있다(Main.immediate). 그 사이 끝났으면 멈춤 화면을 그리지 않는다.
-        reconnectJob?.cancel()
-        if (finished) return
-        setState(SessionState.Danger)
-        val helper = live
-        live = null
-        scope.launch { helper?.close() }
-        LocalVoice.say("여기서 멈추세요. 이 단계는 가족이나 은행에 확인하세요.")
+    /**
+     * 생각 중이 길어지면(AI가 말만 하고 누를 곳을 안 알려 줬거나 알림을 놓친 경우) 한 번 더 묻는다.
+     * 두 번 물어도 답이 없으면 다시 듣는 상태로 돌아간다.
+     */
+    private fun watchThinking() {
+        thinkingJob?.cancel()
+        thinkingJob = scope.launch {
+            repeat(THINKING_NUDGES) {
+                delay(THINKING_TIMEOUT_MS)
+                if (finished || HelpSession.state.value != SessionState.Thinking) return@launch
+                Log.i(TAG, "no guidance for ${THINKING_TIMEOUT_MS / 1000}s, asking again")
+                capturer?.captureSoon(0)
+                delay(500)
+                live?.notify(Prompts.nudge(question.toString()))
+            }
+            delay(THINKING_TIMEOUT_MS)
+            if (!finished && HelpSession.state.value == SessionState.Thinking) {
+                setState(SessionState.Listening)
+            }
+        }
     }
+
+    // ---------------------------------------------------------------- 연결 끊김 · 끝내기
 
     /** PRD 6장 통신: 끊기면 음성으로 알리고 저절로 다시 연결한다. */
     private fun reconnect() {
-        if (finished || dangerous || reconnectJob?.isActive == true) return
+        if (finished || reconnectJob?.isActive == true) return
         reconnectJob = scope.launch {
             setState(SessionState.Reconnecting)
             LocalVoice.say("다시 연결하고 있어요.")
@@ -288,11 +365,11 @@ class HelpSessionService : Service(), LiveHelper.Listener {
             old?.close()
             for (wait in RECONNECT_WAITS_MS) {
                 delay(wait)
-                if (finished || dangerous) return@launch
+                if (finished) return@launch
                 reconnects++
                 if (connectLive(isReconnect = true)) return@launch
             }
-            if (finished || dangerous) return@launch
+            if (finished) return@launch
             LocalVoice.say("연결이 잘 안 돼요. 조금 있다가 다시 눌러 주세요.")
             finish(UsageLog.Outcome.Failed)
         }
@@ -345,6 +422,7 @@ class HelpSessionService : Service(), LiveHelper.Listener {
     private fun setState(next: SessionState, target: android.graphics.RectF? = null) {
         Log.d(TAG, "state -> ${next::class.simpleName}")
         HelpSession.set(next)
+        if (next == SessionState.Thinking) watchThinking() else thinkingJob?.cancel()
         a11y?.overlay?.render(next, target)
         refreshTile()
     }
@@ -390,6 +468,18 @@ class HelpSessionService : Service(), LiveHelper.Listener {
         private const val CHANNEL = "helping"
         private const val NOTIFICATION_ID = 1
         private const val TAP_DEBOUNCE_MS = 1500L
+
+        /** 생각 중이 이만큼 이어지면 AI에게 다시 묻는다. 어르신이 길게 말하는 동안 끼어들지 않게 넉넉히. */
+        private const val THINKING_TIMEOUT_MS = 12_000L
+        private const val THINKING_NUDGES = 2
+        private const val MAX_DONE_REJECTIONS = 2
+        /** 어르신이 "됐다"고 확인해 주시는 말. */
+        private val AFFIRM = Regex("네|응|예|됐|되었|그래|맞아|맞어|저장했")
+
+        /** 누른 뒤 화면이 다 바뀔 때까지 기다렸다 찍는다(사진 열기 같은 움직임이 0.5초쯤 걸린다). */
+        private const val SETTLE_CAPTURE_MS = 800L
+        /** 새 화면이 AI에게 간 뒤에 알린다. */
+        private const val SETTLE_NOTIFY_MS = 1_400L
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val TAG = "Dowajwo/Session"
         private val RECONNECT_WAITS_MS = listOf(1_000L, 3_000L, 6_000L)

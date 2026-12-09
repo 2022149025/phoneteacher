@@ -1,6 +1,8 @@
 package kr.dowajwo.app.ai
 
 import android.Manifest
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.google.firebase.Firebase
@@ -20,6 +22,7 @@ import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.Transcription
 import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.liveAudioConversationConfig
 import com.google.firebase.ai.type.liveGenerationConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,7 +39,8 @@ import kr.dowajwo.app.BuildConfig
  * F2 멀티모달 AI 판단 + F3 음성 대화.
  * Firebase AI Logic 을 거쳐 Gemini Live API 와 이어진다 (API 키는 앱에 없다).
  *
- * - 마이크와 스피커는 SDK 의 startAudioConversation 이 맡는다. 말하는 도중 끼어들기를 켠다.
+ * - 마이크와 스피커는 SDK 의 startAudioConversation 이 맡는다. AI가 말하는 동안에는 마이크를 쉰다
+ *   (스피커 소리가 마이크로 다시 들어가 AI가 자기 말에 끊기고 같은 말을 되풀이했다).
  * - 화면은 [sendFrame] 으로 1초에 한 장 보낸다.
  * - AI가 누를 곳을 정하면 함수 호출(point_at 등)로 알려 온다.
  */
@@ -48,8 +52,11 @@ class LiveHelper(
     interface Listener {
         /** x, y 는 0~1000 (화면 그림 기준). label 은 화면에 쓰인 글자(없으면 빈칸). */
         fun onPoint(x: Int, y: Int, label: String, sentence: String)
-        fun onDone(sentence: String)
-        fun onUnsafe()
+        /**
+         * AI가 다 됐다고 했다. [evidence] 는 그 근거로 AI가 든 화면 글자.
+         * 받아들이면 null, 아니면 AI에게 돌려줄 까닭을 돌려준다. SDK 스레드에서 불린다.
+         */
+        fun onDone(sentence: String, evidence: String): String?
         /** 어르신이 말한 내용(받아쓰기). */
         fun onUserSpeech(text: String)
         /** 연결이 끊겼다. */
@@ -84,10 +91,24 @@ class LiveHelper(
         audioJob = scope.launch {
             try {
                 s.startAudioConversation(
-                    functionCallHandler = ::handleCall,
-                    transcriptHandler = ::handleTranscript,
-                    goAwayHandler = { listener.onDisconnected(null) }, // 서버가 곧 끊겠다고 알림 → 다시 연결
-                    enableInterruptions = true,
+                    liveAudioConversationConfig {
+                        functionCallHandler = ::handleCall
+                        transcriptHandler = ::handleTranscript
+                        goAwayHandler = { listener.onDisconnected(null) } // 서버가 곧 끊겠다고 알림 → 다시 연결
+                        // 끼어들기를 켜면 휴대폰 스피커 소리가 마이크로 들어가 AI가 자기 말을 "어르신 말"로 듣고
+                        // 스스로 멈춘 뒤 같은 문장을 다시 시작한다(실제 휴대폰에서 확인). 끄면 SDK 가 AI가 말하는
+                        // 동안 녹음을 쉰다. 말 도중에 멈추고 싶으면 화면의 '그만' 단추를 쓴다.
+                        enableInterruptions = false
+                        // SDK 기본 재생 버퍼는 기기 최소값(수십 ms)이라, 화면 캡처·글자 인식으로
+                        // 재생 스레드가 잠깐만 밀려도 소리가 끊긴다. 0.25초로 늘린다.
+                        // 너무 키우면 SDK 가 녹음을 다시 켠 뒤에도 남은 소리가 나와 마이크로 들어간다.
+                        initializationHandler = { _, track ->
+                            val min = AudioTrack.getMinBufferSize(
+                                OUTPUT_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                            )
+                            track.setBufferSizeInBytes(maxOf(min, PLAYBACK_BUFFER_BYTES))
+                        }
+                    },
                 )
                 Log.i(TAG, "audio conversation started")
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -145,16 +166,27 @@ class LiveHelper(
     private fun handleCall(call: FunctionCallPart): FunctionResponsePart {
         fun str(key: String) = call.args[key]?.jsonPrimitive?.contentOrNull.orEmpty()
         fun int(key: String) = call.args[key]?.jsonPrimitive?.intOrNull ?: 500
+        // 디버그 빌드에서만: AI가 무엇을 가리키고 무엇을 끝났다고 했는지 남긴다(안내가 이상할 때 원인 찾기).
+        if (BuildConfig.DEBUG) Log.d(TAG, "call ${call.name} ${call.args}")
+        var rejection: String? = null
         when (call.name) {
             FN_POINT -> listener.onPoint(int("x").coerceIn(0, 1000), int("y").coerceIn(0, 1000), str("label"), str("sentence"))
-            FN_DONE -> listener.onDone(str("sentence"))
-            FN_UNSAFE -> listener.onUnsafe()
+            FN_DONE -> rejection = listener.onDone(str("sentence"), str("evidence"))
         }
-        return FunctionResponsePart(call.name, JsonObject(mapOf("ok" to JsonPrimitive(true))), call.id)
+        val result = buildMap<String, kotlinx.serialization.json.JsonElement> {
+            put("ok", JsonPrimitive(rejection == null))
+            if (rejection != null) put("reason", JsonPrimitive(rejection))
+        }
+        return FunctionResponsePart(call.name, JsonObject(result), call.id)
     }
 
     private fun handleTranscript(input: Transcription?, output: Transcription?) {
-        input?.text?.takeIf { it.isNotBlank() }?.let(listener::onUserSpeech)
+        input?.text?.takeIf { it.isNotBlank() }?.let {
+            // 디버그 빌드에서만: AI 목소리가 마이크로 다시 들어가 스스로 끊기는지 확인용.
+            if (BuildConfig.DEBUG) Log.d(TAG, "heard: $it")
+            listener.onUserSpeech(it)
+        }
+        if (BuildConfig.DEBUG) output?.text?.takeIf { it.isNotBlank() }?.let { Log.d(TAG, "said: $it") }
     }
 
     companion object {
@@ -162,9 +194,12 @@ class LiveHelper(
         private const val VOICE = "Kore"
         private const val TAG = "Dowajwo/Live"
 
+        /** Gemini Live 음성 출력: 24kHz, 16비트, 모노. */
+        private const val OUTPUT_RATE = 24_000
+        private const val PLAYBACK_BUFFER_BYTES = OUTPUT_RATE * 2 / 4 // 0.25초
+
         private const val FN_POINT = "point_at"
         private const val FN_DONE = "task_done"
-        private const val FN_UNSAFE = "unsafe_step"
 
         private val TOOLS = listOf(
             FunctionDeclaration(
@@ -179,16 +214,11 @@ class LiveHelper(
             ),
             FunctionDeclaration(
                 name = FN_DONE,
-                description = "어르신이 원하던 일이 끝났을 때 부른다.",
+                description = "어르신이 원하던 일이 끝났다는 표시가 화면에 보일 때 부른다. " +
+                    "마무리 문장은 결과가 ok 일 때만 말한다. ok 가 false 면 마무리하지 말고 reason 을 보고 다음 단계를 안내한다.",
                 parameters = mapOf(
+                    "evidence" to Schema.string("일이 끝났다고 보여 주는, 화면이나 잠깐 뜬 알림에 쓰인 글자 그대로. 예: 사진이 저장되었습니다"),
                     "sentence" to Schema.string("마무리 문장. 예: 다 됐어요. 잘하셨어요."),
-                ),
-            ),
-            FunctionDeclaration(
-                name = FN_UNSAFE,
-                description = "송금·결제·비밀번호 등 개인정보 입력 단계라서 안내를 멈춰야 할 때 부른다.",
-                parameters = mapOf(
-                    "reason" to Schema.string("멈추는 까닭을 짧게."),
                 ),
             ),
         )

@@ -1,5 +1,6 @@
 package kr.dowajwo.app.data
 
+import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
@@ -13,6 +14,8 @@ import kotlinx.coroutines.tasks.await
  * 남기는 것: 언제, 얼마나, 어디서 시작했는지, 어떻게 끝났는지, 안내 단계 수.
  */
 object UsageLog {
+
+    private const val TAG = "Dowajwo/Usage"
 
     enum class Outcome { Done, Stopped, Unsafe, Failed, TimeLimit }
 
@@ -44,8 +47,10 @@ object UsageLog {
                     "createdAt" to FieldValue.serverTimestamp(),
                 )
             ).await()
-        } catch (_: Exception) {
-            // 기록 실패는 어르신 사용에 영향을 주지 않는다.
+            Log.i(TAG, "session saved (${record.outcome})")
+        } catch (e: Exception) {
+            // 기록 실패는 어르신 사용에 영향을 주지 않는다. 다만 왜 안 쌓이는지는 알 수 있게 남긴다.
+            Log.w(TAG, "session not saved: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 }
